@@ -72,15 +72,70 @@ model Chip8:
             0:
                 if opcode == 224:
                     display = [false] * (SCREEN_W * SCREEN_H)
+                elif opcode == 238:
+                    pc = stack.pop()
             1:
                 pc = nnn
+            2:
+                stack.add(pc)
+                pc = nnn
+            3:
+                if v[x] == nn:
+                    pc += 2
+            4:
+                if v[x] != nn:
+                    pc += 2
+            5:
+                if v[x] == v[y]:
+                    pc += 2
             6:
                 v[x] = nn
             7:
                 # 8-bit wraparound, no carry flag
                 v[x] = (v[x] + nn) & 255
+            8:
+                # Write v[15] last so x == 15 keeps the flag
+                match n:
+                    0:
+                        v[x] = v[y]
+                    1:
+                        v[x] = v[x] | v[y]
+                    2:
+                        v[x] = v[x] & v[y]
+                    3:
+                        v[x] = v[x] ^ v[y]
+                    4:
+                        total := v[x] + v[y]
+                        flag := if total > 255: 1 else: 0
+                        v[x] = total & 255
+                        v[15] = flag
+                    5:
+                        flag := if v[x] >= v[y]: 1 else: 0
+                        v[x] = (v[x] - v[y] + 256) & 255
+                        v[15] = flag
+                    6:
+                        flag := v[x] & 1
+                        v[x] = v[x] >> 1
+                        v[15] = flag
+                    7:
+                        flag := if v[y] >= v[x]: 1 else: 0
+                        v[x] = (v[y] - v[x] + 256) & 255
+                        v[15] = flag
+                    14:
+                        flag := (v[x] >> 7) & 1
+                        v[x] = (v[x] << 1) & 255
+                        v[15] = flag
+                    else:
+                        fail("unknown 8XY opcode: {opcode}")
+            9:
+                if v[x] != v[y]:
+                    pc += 2
             10:
                 i = nnn
+            11:
+                pc = (nnn + v[0]) & 4095
+            12:
+                v[x] = random(0, 255) & nn
             13:
                 sx := v[x] % SCREEN_W
                 sy := v[y] % SCREEN_H
@@ -97,8 +152,39 @@ model Chip8:
                             if display[idx]:
                                 v[15] = 1
                             display[idx] = not display[idx]
+            15:
+                match nn:
+                    7:
+                        v[x] = delay_timer
+                    21:
+                        delay_timer = v[x]
+                    24:
+                        sound_timer = v[x]
+                    30:
+                        i = (i + v[x]) & 4095
+                    41:
+                        i = (v[x] & 15) * 5
+                    51:
+                        val := v[x]
+                        memory[i] = val // 100
+                        memory[i + 1] = (val // 10) % 10
+                        memory[i + 2] = val % 10
+                    85:
+                        for idx in 0..x:
+                            memory[i + idx] = v[idx]
+                    101:
+                        for idx in 0..x:
+                            v[idx] = memory[i + idx]
+                    else:
+                        fail("unknown FX opcode: {opcode}")
             else:
                 fail("unknown opcode: {opcode}")
+
+    tick_timers():
+        if delay_timer > 0:
+            delay_timer -= 1
+        if sound_timer > 0:
+            sound_timer -= 1
 
 test "reset loads font into memory":
     cpu := Chip8()
@@ -158,3 +244,91 @@ test "DXYN collision flips lit pixel off and sets v[15]":
     cpu.step()
     check(cpu.v[15] == 1, "second draw should set collision flag")
     check(not cpu.display[idx], "second draw should turn pixel off")
+
+test "8XY4 add with carry":
+    cpu := Chip8()
+    cpu.reset()
+    cpu.v[0] = 200
+    cpu.v[1] = 100
+    opcode := (8 << 12) | (0 << 8) | (1 << 4) | 4
+    cpu.memory[START_ADDR] = (opcode >> 8) & 255
+    cpu.memory[START_ADDR + 1] = opcode & 255
+    cpu.step()
+    check(cpu.v[0] == 44, "200 + 100 should wrap to 44")
+    check(cpu.v[15] == 1, "overflow should set v[15] = 1")
+
+    cpu.v[0] = 20
+    cpu.v[1] = 30
+    cpu.memory[START_ADDR + 2] = (opcode >> 8) & 255
+    cpu.memory[START_ADDR + 3] = opcode & 255
+    cpu.step()
+    check(cpu.v[0] == 50, "20 + 30 should be 50")
+    check(cpu.v[15] == 0, "no overflow should set v[15] = 0")
+
+test "8XY5 subtract borrow including x == 15":
+    cpu := Chip8()
+    cpu.reset()
+    cpu.v[0] = 50
+    cpu.v[1] = 20
+    op_no_borrow := (8 << 12) | (0 << 8) | (1 << 4) | 5
+    cpu.memory[START_ADDR] = (op_no_borrow >> 8) & 255
+    cpu.memory[START_ADDR + 1] = op_no_borrow & 255
+    cpu.step()
+    check(cpu.v[0] == 30, "50 - 20 should be 30")
+    check(cpu.v[15] == 1, "no borrow should set v[15] = 1")
+
+    cpu.v[0] = 10
+    cpu.v[1] = 20
+    cpu.memory[START_ADDR + 2] = (op_no_borrow >> 8) & 255
+    cpu.memory[START_ADDR + 3] = op_no_borrow & 255
+    cpu.step()
+    check(cpu.v[0] == 246, "10 - 20 should wrap to 246")
+    check(cpu.v[15] == 0, "borrow should set v[15] = 0")
+
+    cpu.v[15] = 50
+    cpu.v[1] = 20
+    op_x15 := (8 << 12) | (15 << 8) | (1 << 4) | 5
+    cpu.memory[START_ADDR + 4] = (op_x15 >> 8) & 255
+    cpu.memory[START_ADDR + 5] = op_x15 & 255
+    cpu.step()
+    check(cpu.v[15] == 1, "x == 15 should keep v[15] flag after subtraction")
+
+test "FX33 BCD writes hundreds tens ones":
+    cpu := Chip8()
+    cpu.reset()
+    cpu.i = 768
+    cpu.v[2] = 254
+    opcode := (15 << 12) | (2 << 8) | 51
+    cpu.memory[START_ADDR] = (opcode >> 8) & 255
+    cpu.memory[START_ADDR + 1] = opcode & 255
+    cpu.step()
+    check(cpu.memory[768] == 2, "hundreds digit should be 2")
+    check(cpu.memory[769] == 5, "tens digit should be 5")
+    check(cpu.memory[770] == 4, "ones digit should be 4")
+
+test "FX55 and FX65 dump and load registers":
+    cpu := Chip8()
+    cpu.reset()
+    cpu.i = 800
+    cpu.v[0] = 11
+    cpu.v[1] = 22
+    cpu.v[2] = 33
+    cpu.v[3] = 44
+    cpu.v[4] = 99
+    op_dump := (15 << 12) | (3 << 8) | 85
+    op_load := (15 << 12) | (3 << 8) | 101
+    cpu.memory[START_ADDR] = (op_dump >> 8) & 255
+    cpu.memory[START_ADDR + 1] = op_dump & 255
+    cpu.memory[START_ADDR + 2] = (op_load >> 8) & 255
+    cpu.memory[START_ADDR + 3] = op_load & 255
+    cpu.step()
+    cpu.v[0] = 0
+    cpu.v[1] = 0
+    cpu.v[2] = 0
+    cpu.v[3] = 0
+    cpu.step()
+    check(cpu.v[0] == 11, "v[0] should be restored")
+    check(cpu.v[1] == 22, "v[1] should be restored")
+    check(cpu.v[2] == 33, "v[2] should be restored")
+    check(cpu.v[3] == 44, "v[3] should be restored")
+    check(cpu.v[4] == 99, "v[4] sentinel should be unchanged")
