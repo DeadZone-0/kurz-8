@@ -7,14 +7,22 @@ if args.length != 0:
 
 cpu := Chip8()
 cpu.load_rom(rom_path)
-for _ in 0..<25:
-    cpu.step()
 
-for y in 0..<SCREEN_H:
-    line := ""
-    for x in 0..<SCREEN_W:
-        if cpu.display[y * SCREEN_W + x]:
-            line = "{line}#"
-        else:
-            line = "{line} "
-    print(line)
+while true:
+    for _ in 0..<10:
+        cpu.step()
+
+    # Braille cells pack 2x4 dots per char, plus 2 for the border
+    
+    inner := screen().middle(SCREEN_W // 2 + 2, SCREEN_H // 4 + 2).box(title = "CHIP-8", border = "round")
+    canvas := inner.drawing(SCREEN_W, SCREEN_H)
+    for py in 0..<SCREEN_H:
+        for px in 0..<SCREEN_W:
+            if cpu.display[py * SCREEN_W + px]:
+                canvas.dot(px, py)
+
+    key := read_key(0.016)
+    if key == "q" or key == "escape":
+        break
+
+close_screen()
