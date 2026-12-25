@@ -1,0 +1,20 @@
+use "cpu.kurz"
+
+args := arguments()
+rom_path := "roms/IBM Logo.ch8"
+if args.length != 0:
+    rom_path = args[0]
+
+cpu := Chip8()
+cpu.load_rom(rom_path)
+for _ in 0..<25:
+    cpu.step()
+
+for y in 0..<SCREEN_H:
+    line := ""
+    for x in 0..<SCREEN_W:
+        if cpu.display[y * SCREEN_W + x]:
+            line = "{line}#"
+        else:
+            line = "{line} "
+    print(line)

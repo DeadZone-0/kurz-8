@@ -60,6 +60,46 @@ model Chip8:
         pc += 2
         return (hi << 8) | lo
 
+    step():
+        opcode := fetch()
+        op := (opcode >> 12) & 15
+        x := (opcode >> 8) & 15
+        y := (opcode >> 4) & 15
+        n := opcode & 15
+        nn := opcode & 255
+        nnn := opcode & 4095
+        match op:
+            0:
+                if opcode == 224:
+                    display = [false] * (SCREEN_W * SCREEN_H)
+            1:
+                pc = nnn
+            6:
+                v[x] = nn
+            7:
+                # 8-bit wraparound, no carry flag
+                v[x] = (v[x] + nn) & 255
+            10:
+                i = nnn
+            13:
+                sx := v[x] % SCREEN_W
+                sy := v[y] % SCREEN_H
+                v[15] = 0
+                for row in 0..<n:
+                    if sy + row >= SCREEN_H:
+                        break
+                    sprite := memory[i + row]
+                    for bit in 0..<8:
+                        if sx + bit >= SCREEN_W:
+                            break
+                        if ((sprite >> (7 - bit)) & 1) != 0:
+                            idx := (sy + row) * SCREEN_W + (sx + bit)
+                            if display[idx]:
+                                v[15] = 1
+                            display[idx] = not display[idx]
+            else:
+                fail("unknown opcode: {opcode}")
+
 test "reset loads font into memory":
     cpu := Chip8()
     cpu.reset()
@@ -77,3 +117,44 @@ test "fetch reads big-endian opcode and advances pc":
     op := cpu.fetch()
     check(op == 41712, "opcode should be (162 << 8) | 240")
     check(cpu.pc == START_ADDR + 2, "pc should advance by 2")
+
+test "6XNN sets v[x] to nn":
+    cpu := Chip8()
+    cpu.reset()
+    opcode := (6 << 12) | (3 << 8) | 171
+    cpu.memory[START_ADDR] = (opcode >> 8) & 255
+    cpu.memory[START_ADDR + 1] = opcode & 255
+    cpu.step()
+    check(cpu.v[3] == 171, "v[3] should be set to 171")
+
+test "7XNN wraps around past 255":
+    cpu := Chip8()
+    cpu.reset()
+    cpu.v[2] = 250
+    opcode := (7 << 12) | (2 << 8) | 10
+    cpu.memory[START_ADDR] = (opcode >> 8) & 255
+    cpu.memory[START_ADDR + 1] = opcode & 255
+    cpu.step()
+    check(cpu.v[2] == 4, "v[2] should wrap around to 4")
+
+test "DXYN collision flips lit pixel off and sets v[15]":
+    cpu := Chip8()
+    cpu.reset()
+    cpu.i = 768
+    cpu.memory[768] = 128
+    cpu.v[0] = 5
+    cpu.v[1] = 4
+    opcode := (13 << 12) | (0 << 8) | (1 << 4) | 1
+    hi := (opcode >> 8) & 255
+    lo := opcode & 255
+    cpu.memory[START_ADDR] = hi
+    cpu.memory[START_ADDR + 1] = lo
+    cpu.memory[START_ADDR + 2] = hi
+    cpu.memory[START_ADDR + 3] = lo
+    cpu.step()
+    idx := 4 * SCREEN_W + 5
+    check(cpu.v[15] == 0, "first draw should not set collision flag")
+    check(cpu.display[idx], "first draw should light pixel")
+    cpu.step()
+    check(cpu.v[15] == 1, "second draw should set collision flag")
+    check(not cpu.display[idx], "second draw should turn pixel off")
