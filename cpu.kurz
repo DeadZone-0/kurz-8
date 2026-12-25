@@ -1,0 +1,79 @@
+START_ADDR :: 512
+MEM_SIZE :: 4096
+SCREEN_W :: 64
+SCREEN_H :: 32
+
+FONT :: [
+    240, 144, 144, 144, 240,
+    32, 96, 32, 32, 112,
+    240, 16, 240, 128, 240,
+    240, 16, 240, 16, 240,
+    144, 144, 240, 16, 16,
+    240, 128, 240, 16, 240,
+    240, 128, 240, 144, 240,
+    240, 16, 32, 64, 64,
+    240, 144, 240, 144, 240,
+    240, 144, 240, 16, 240,
+    240, 144, 240, 144, 144,
+    224, 144, 224, 144, 224,
+    240, 128, 128, 128, 240,
+    224, 144, 144, 144, 224,
+    240, 128, 240, 128, 240,
+    240, 128, 240, 128, 128
+]
+
+model Chip8:
+    memory: [int] = [0] * MEM_SIZE
+    v: [int] = [0] * 16
+    i: int = 0
+    pc: int = START_ADDR
+    stack: [int] = []
+    display: [bool] = [false] * (SCREEN_W * SCREEN_H)
+    keys: [int] = [0] * 16
+    delay_timer: int = 0
+    sound_timer: int = 0
+
+    reset():
+        memory = [0] * MEM_SIZE
+        v = [0] * 16
+        i = 0
+        pc = START_ADDR
+        stack = []
+        display = [false] * (SCREEN_W * SCREEN_H)
+        keys = [0] * 16
+        delay_timer = 0
+        sound_timer = 0
+        for idx in 0..FONT.length - 1:
+            memory[idx] = FONT[idx]
+
+    load_rom(path: text):
+        reset()
+        rom := read_bytes(path)
+        check(rom.length <= MEM_SIZE - START_ADDR, "ROM too large for memory")
+        if rom.length != 0:
+            for idx in 0..rom.length - 1:
+                memory[START_ADDR + idx] = rom[idx]
+
+    fetch(): int =
+        hi := memory[pc]
+        lo := memory[pc + 1]
+        pc += 2
+        return (hi << 8) | lo
+
+test "reset loads font into memory":
+    cpu := Chip8()
+    cpu.reset()
+    check(cpu.pc == START_ADDR, "pc should reset to START_ADDR")
+    check(cpu.memory[0] == 240, "first byte of 0 glyph")
+    check(cpu.memory[79] == 128, "last byte of F glyph")
+    for idx in 0..FONT.length - 1:
+        check(cpu.memory[idx] == FONT[idx], "font byte mismatch")
+
+test "fetch reads big-endian opcode and advances pc":
+    cpu := Chip8()
+    cpu.reset()
+    cpu.memory[START_ADDR] = 162
+    cpu.memory[START_ADDR + 1] = 240
+    op := cpu.fetch()
+    check(op == 41712, "opcode should be (162 << 8) | 240")
+    check(cpu.pc == START_ADDR + 2, "pc should advance by 2")
