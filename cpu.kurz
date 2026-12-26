@@ -2,6 +2,76 @@ START_ADDR :: 0x200
 MEM_SIZE :: 4096
 SCREEN_W :: 64
 SCREEN_H :: 32
+HEX_DIGITS :: "0123456789ABCDEF"
+
+hex(value: int, width: int): text =
+    out := ""
+    num := value
+    for _ in 0..<width:
+        digit := num & 0x0F
+        out = "{HEX_DIGITS[digit]}{out}"
+        num = num >> 4
+    return out
+
+disassemble(opcode: int): text =
+    op := (opcode >> 12) & 0x0F
+    x := (opcode >> 8) & 0x0F
+    y := (opcode >> 4) & 0x0F
+    n := opcode & 0x0F
+    nn := opcode & 0xFF
+    nnn := opcode & 0xFFF
+    vx := "V{hex(x, 1)}"
+    vy := "V{hex(y, 1)}"
+    match op:
+        0x0:
+            if opcode == 0x00E0: "CLS"
+            elif opcode == 0x00EE: "RET"
+            else: "DATA {hex(opcode, 4)}"
+        0x1: "JP {hex(nnn, 4)}"
+        0x2: "CALL {hex(nnn, 4)}"
+        0x3: "SE {vx}, {hex(nn, 2)}"
+        0x4: "SNE {vx}, {hex(nn, 2)}"
+        0x5:
+            if n == 0: "SE {vx}, {vy}"
+            else: "DATA {hex(opcode, 4)}"
+        0x6: "LD {vx}, {hex(nn, 2)}"
+        0x7: "ADD {vx}, {hex(nn, 2)}"
+        0x8:
+            match n:
+                0x0: "LD {vx}, {vy}"
+                0x1: "OR {vx}, {vy}"
+                0x2: "AND {vx}, {vy}"
+                0x3: "XOR {vx}, {vy}"
+                0x4: "ADD {vx}, {vy}"
+                0x5: "SUB {vx}, {vy}"
+                0x6: "SHR {vx}"
+                0x7: "SUBN {vx}, {vy}"
+                0xE: "SHL {vx}"
+                else: "DATA {hex(opcode, 4)}"
+        0x9:
+            if n == 0: "SNE {vx}, {vy}"
+            else: "DATA {hex(opcode, 4)}"
+        0xA: "LD I, {hex(nnn, 4)}"
+        0xB: "JP V0, {hex(nnn, 4)}"
+        0xC: "RND {vx}, {hex(nn, 2)}"
+        0xD: "DRW {vx}, {vy}, {hex(n, 1)}"
+        0xE:
+            if nn == 0x9E: "SKP {vx}"
+            elif nn == 0xA1: "SKNP {vx}"
+            else: "DATA {hex(opcode, 4)}"
+        0xF:
+            match nn:
+                0x07: "LD {vx}, DT"
+                0x0A: "LD {vx}, K"
+                0x15: "LD DT, {vx}"
+                0x18: "LD ST, {vx}"
+                0x1E: "ADD I, {vx}"
+                0x29: "LD F, {vx}"
+                0x33: "LD B, {vx}"
+                0x55: "LD [I], {vx}"
+                0x65: "LD {vx}, [I]"
+                else: "DATA {hex(opcode, 4)}"
+        else: "DATA {hex(opcode, 4)}"
 
 FONT :: [
     0xF0, 0x90, 0x90, 0x90, 0xF0,
@@ -59,6 +129,11 @@ model Chip8:
         lo := memory[pc + 1]
         pc += 2
         return (hi << 8) | lo
+
+    peek_opcode(addr: int): int =
+        if addr < 0 or addr + 1 >= MEM_SIZE:
+            return 0
+        return (memory[addr] << 8) | memory[addr + 1]
 
     step():
         opcode := fetch()
@@ -394,3 +469,26 @@ test "EX9E, EXA1, and FX0A keypad opcodes":
     cpu.step()
     check(cpu.v[2] == 9, "FX0A should store pressed key in v[x]")
     check(cpu.pc == START_ADDR + 2, "FX0A should advance pc once key is pressed")
+
+test "hex, disassemble, and peek_opcode":
+    check(hex(0x0200, 4) == "0200", "4-digit hex")
+    check(hex(0x0A, 2) == "0A", "2-digit hex")
+    check(hex(0xF, 1) == "F", "1-digit hex")
+    check(disassemble(0x00E0) == "CLS", "CLS")
+    check(disassemble(0x00EE) == "RET", "RET")
+    check(disassemble(0x1200) == "JP 0200", "JP")
+    check(disassemble(0x2240) == "CALL 0240", "CALL")
+    check(disassemble(0x600A) == "LD V0, 0A", "LD")
+    check(disassemble(0x7104) == "ADD V1, 04", "ADD")
+    check(disassemble(0xA22A) == "LD I, 022A", "LD I")
+    check(disassemble(0xD015) == "DRW V0, V1, 5", "DRW")
+    check(disassemble(0xE09E) == "SKP V0", "SKP")
+    check(disassemble(0x0000) == "DATA 0000", "DATA fallback")
+
+    cpu := Chip8()
+    cpu.reset()
+    cpu.memory[START_ADDR] = 0xA2
+    cpu.memory[START_ADDR + 1] = 0xF0
+    check(cpu.peek_opcode(START_ADDR) == 0xA2F0, "peek reads opcode")
+    check(cpu.pc == START_ADDR, "peek leaves pc unchanged")
+    check(cpu.peek_opcode(MEM_SIZE - 1) == 0, "peek out of bounds returns 0")
