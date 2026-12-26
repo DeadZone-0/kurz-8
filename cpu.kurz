@@ -1,25 +1,25 @@
-START_ADDR :: 512
+START_ADDR :: 0x200
 MEM_SIZE :: 4096
 SCREEN_W :: 64
 SCREEN_H :: 32
 
 FONT :: [
-    240, 144, 144, 144, 240,
-    32, 96, 32, 32, 112,
-    240, 16, 240, 128, 240,
-    240, 16, 240, 16, 240,
-    144, 144, 240, 16, 16,
-    240, 128, 240, 16, 240,
-    240, 128, 240, 144, 240,
-    240, 16, 32, 64, 64,
-    240, 144, 240, 144, 240,
-    240, 144, 240, 16, 240,
-    240, 144, 240, 144, 144,
-    224, 144, 224, 144, 224,
-    240, 128, 128, 128, 240,
-    224, 144, 144, 144, 224,
-    240, 128, 240, 128, 240,
-    240, 128, 240, 128, 128
+    0xF0, 0x90, 0x90, 0x90, 0xF0,
+    0x20, 0x60, 0x20, 0x20, 0x70,
+    0xF0, 0x10, 0xF0, 0x80, 0xF0,
+    0xF0, 0x10, 0xF0, 0x10, 0xF0,
+    0x90, 0x90, 0xF0, 0x10, 0x10,
+    0xF0, 0x80, 0xF0, 0x10, 0xF0,
+    0xF0, 0x80, 0xF0, 0x90, 0xF0,
+    0xF0, 0x10, 0x20, 0x40, 0x40,
+    0xF0, 0x90, 0xF0, 0x90, 0xF0,
+    0xF0, 0x90, 0xF0, 0x10, 0xF0,
+    0xF0, 0x90, 0xF0, 0x90, 0x90,
+    0xE0, 0x90, 0xE0, 0x90, 0xE0,
+    0xF0, 0x80, 0x80, 0x80, 0xF0,
+    0xE0, 0x90, 0x90, 0x90, 0xE0,
+    0xF0, 0x80, 0xF0, 0x80, 0xF0,
+    0xF0, 0x80, 0xF0, 0x80, 0x80
 ]
 
 model Chip8:
@@ -29,7 +29,7 @@ model Chip8:
     pc: int = START_ADDR
     stack: [int] = []
     display: [bool] = [false] * (SCREEN_W * SCREEN_H)
-    keys: [int] = [0] * 16
+    keys: [bool] = [false] * 16
     delay_timer: int = 0
     sound_timer: int = 0
 
@@ -40,7 +40,7 @@ model Chip8:
         pc = START_ADDR
         stack = []
         display = [false] * (SCREEN_W * SCREEN_H)
-        keys = [0] * 16
+        keys = [false] * 16
         delay_timer = 0
         sound_timer = 0
         for idx in 0..FONT.length - 1:
@@ -62,81 +62,81 @@ model Chip8:
 
     step():
         opcode := fetch()
-        op := (opcode >> 12) & 15
-        x := (opcode >> 8) & 15
-        y := (opcode >> 4) & 15
-        n := opcode & 15
-        nn := opcode & 255
-        nnn := opcode & 4095
+        op := (opcode >> 12) & 0x0F
+        x := (opcode >> 8) & 0x0F
+        y := (opcode >> 4) & 0x0F
+        n := opcode & 0x0F
+        nn := opcode & 0xFF
+        nnn := opcode & 0xFFF
         match op:
-            0:
-                if opcode == 224:
+            0x0:
+                if opcode == 0x00E0:
                     display = [false] * (SCREEN_W * SCREEN_H)
-                elif opcode == 238:
+                elif opcode == 0x00EE:
                     pc = stack.pop()
-            1:
+            0x1:
                 pc = nnn
-            2:
+            0x2:
                 stack.add(pc)
                 pc = nnn
-            3:
+            0x3:
                 if v[x] == nn:
                     pc += 2
-            4:
+            0x4:
                 if v[x] != nn:
                     pc += 2
-            5:
+            0x5:
                 if v[x] == v[y]:
                     pc += 2
-            6:
+            0x6:
                 v[x] = nn
-            7:
+            0x7:
                 # 8-bit wraparound, no carry flag
-                v[x] = (v[x] + nn) & 255
-            8:
+                v[x] = (v[x] + nn) & 0xFF
+            0x8:
                 # Write v[15] last so x == 15 keeps the flag
                 match n:
-                    0:
+                    0x0:
                         v[x] = v[y]
-                    1:
+                    0x1:
                         v[x] = v[x] | v[y]
-                    2:
+                    0x2:
                         v[x] = v[x] & v[y]
-                    3:
+                    0x3:
                         v[x] = v[x] ^ v[y]
-                    4:
+                    0x4:
                         total := v[x] + v[y]
                         flag := if total > 255: 1 else: 0
-                        v[x] = total & 255
+                        v[x] = total & 0xFF
                         v[15] = flag
-                    5:
+                    0x5:
                         flag := if v[x] >= v[y]: 1 else: 0
-                        v[x] = (v[x] - v[y] + 256) & 255
+                        v[x] = (v[x] - v[y] + 256) & 0xFF
                         v[15] = flag
-                    6:
+                    0x6:
                         flag := v[x] & 1
                         v[x] = v[x] >> 1
                         v[15] = flag
-                    7:
+                    0x7:
                         flag := if v[y] >= v[x]: 1 else: 0
-                        v[x] = (v[y] - v[x] + 256) & 255
+                        v[x] = (v[y] - v[x] + 256) & 0xFF
                         v[15] = flag
-                    14:
+                    0xE:
                         flag := (v[x] >> 7) & 1
-                        v[x] = (v[x] << 1) & 255
+                        v[x] = (v[x] << 1) & 0xFF
                         v[15] = flag
                     else:
                         fail("unknown 8XY opcode: {opcode}")
-            9:
+            0x9:
                 if v[x] != v[y]:
                     pc += 2
-            10:
+            0xA:
                 i = nnn
-            11:
-                pc = (nnn + v[0]) & 4095
-            12:
+            0xB:
+                pc = (nnn + v[0]) & 0xFFF
+            0xC:
                 v[x] = random(0, 255) & nn
-            13:
+            0xD:
                 sx := v[x] % SCREEN_W
                 sy := v[y] % SCREEN_H
                 v[15] = 0
@@ -152,27 +152,47 @@ model Chip8:
                             if display[idx]:
                                 v[15] = 1
                             display[idx] = not display[idx]
-            15:
+            0xE:
+                k := v[x] & 0x0F
+                if nn == 0x9E:
+                    if keys[k]:
+                        pc += 2
+                elif nn == 0xA1:
+                    if not keys[k]:
+                        pc += 2
+                else:
+                    fail("unknown EX opcode: {opcode}")
+            0xF:
                 match nn:
-                    7:
+                    0x07:
                         v[x] = delay_timer
-                    21:
+                    0x0A:
+                        pressed := -1
+                        for k in 0..<16:
+                            if keys[k]:
+                                pressed = k
+                                break
+                        if pressed >= 0:
+                            v[x] = pressed
+                        else:
+                            pc -= 2
+                    0x15:
                         delay_timer = v[x]
-                    24:
+                    0x18:
                         sound_timer = v[x]
-                    30:
-                        i = (i + v[x]) & 4095
-                    41:
-                        i = (v[x] & 15) * 5
-                    51:
+                    0x1E:
+                        i = (i + v[x]) & 0xFFF
+                    0x29:
+                        i = (v[x] & 0x0F) * 5
+                    0x33:
                         val := v[x]
                         memory[i] = val // 100
                         memory[i + 1] = (val // 10) % 10
                         memory[i + 2] = val % 10
-                    85:
+                    0x55:
                         for idx in 0..x:
                             memory[i + idx] = v[idx]
-                    101:
+                    0x65:
                         for idx in 0..x:
                             v[idx] = memory[i + idx]
                     else:
@@ -186,53 +206,56 @@ model Chip8:
         if sound_timer > 0:
             sound_timer -= 1
 
+    set_key(k: int, down: bool):
+        keys[k] = down
+
 test "reset loads font into memory":
     cpu := Chip8()
     cpu.reset()
     check(cpu.pc == START_ADDR, "pc should reset to START_ADDR")
-    check(cpu.memory[0] == 240, "first byte of 0 glyph")
-    check(cpu.memory[79] == 128, "last byte of F glyph")
+    check(cpu.memory[0] == 0xF0, "first byte of 0 glyph")
+    check(cpu.memory[79] == 0x80, "last byte of F glyph")
     for idx in 0..FONT.length - 1:
         check(cpu.memory[idx] == FONT[idx], "font byte mismatch")
 
 test "fetch reads big-endian opcode and advances pc":
     cpu := Chip8()
     cpu.reset()
-    cpu.memory[START_ADDR] = 162
-    cpu.memory[START_ADDR + 1] = 240
+    cpu.memory[START_ADDR] = 0xA2
+    cpu.memory[START_ADDR + 1] = 0xF0
     op := cpu.fetch()
-    check(op == 41712, "opcode should be (162 << 8) | 240")
+    check(op == 0xA2F0, "opcode should be (0xA2 << 8) | 0xF0")
     check(cpu.pc == START_ADDR + 2, "pc should advance by 2")
 
 test "6XNN sets v[x] to nn":
     cpu := Chip8()
     cpu.reset()
-    opcode := (6 << 12) | (3 << 8) | 171
-    cpu.memory[START_ADDR] = (opcode >> 8) & 255
-    cpu.memory[START_ADDR + 1] = opcode & 255
+    opcode := 0x63AB
+    cpu.memory[START_ADDR] = (opcode >> 8) & 0xFF
+    cpu.memory[START_ADDR + 1] = opcode & 0xFF
     cpu.step()
-    check(cpu.v[3] == 171, "v[3] should be set to 171")
+    check(cpu.v[3] == 0xAB, "v[3] should be set to 0xAB")
 
 test "7XNN wraps around past 255":
     cpu := Chip8()
     cpu.reset()
     cpu.v[2] = 250
-    opcode := (7 << 12) | (2 << 8) | 10
-    cpu.memory[START_ADDR] = (opcode >> 8) & 255
-    cpu.memory[START_ADDR + 1] = opcode & 255
+    opcode := 0x720A
+    cpu.memory[START_ADDR] = (opcode >> 8) & 0xFF
+    cpu.memory[START_ADDR + 1] = opcode & 0xFF
     cpu.step()
     check(cpu.v[2] == 4, "v[2] should wrap around to 4")
 
 test "DXYN collision flips lit pixel off and sets v[15]":
     cpu := Chip8()
     cpu.reset()
-    cpu.i = 768
-    cpu.memory[768] = 128
+    cpu.i = 0x300
+    cpu.memory[0x300] = 0x80
     cpu.v[0] = 5
     cpu.v[1] = 4
-    opcode := (13 << 12) | (0 << 8) | (1 << 4) | 1
-    hi := (opcode >> 8) & 255
-    lo := opcode & 255
+    opcode := 0xD011
+    hi := (opcode >> 8) & 0xFF
+    lo := opcode & 0xFF
     cpu.memory[START_ADDR] = hi
     cpu.memory[START_ADDR + 1] = lo
     cpu.memory[START_ADDR + 2] = hi
@@ -250,17 +273,17 @@ test "8XY4 add with carry":
     cpu.reset()
     cpu.v[0] = 200
     cpu.v[1] = 100
-    opcode := (8 << 12) | (0 << 8) | (1 << 4) | 4
-    cpu.memory[START_ADDR] = (opcode >> 8) & 255
-    cpu.memory[START_ADDR + 1] = opcode & 255
+    opcode := 0x8014
+    cpu.memory[START_ADDR] = (opcode >> 8) & 0xFF
+    cpu.memory[START_ADDR + 1] = opcode & 0xFF
     cpu.step()
     check(cpu.v[0] == 44, "200 + 100 should wrap to 44")
     check(cpu.v[15] == 1, "overflow should set v[15] = 1")
 
     cpu.v[0] = 20
     cpu.v[1] = 30
-    cpu.memory[START_ADDR + 2] = (opcode >> 8) & 255
-    cpu.memory[START_ADDR + 3] = opcode & 255
+    cpu.memory[START_ADDR + 2] = (opcode >> 8) & 0xFF
+    cpu.memory[START_ADDR + 3] = opcode & 0xFF
     cpu.step()
     check(cpu.v[0] == 50, "20 + 30 should be 50")
     check(cpu.v[15] == 0, "no overflow should set v[15] = 0")
@@ -270,57 +293,57 @@ test "8XY5 subtract borrow including x == 15":
     cpu.reset()
     cpu.v[0] = 50
     cpu.v[1] = 20
-    op_no_borrow := (8 << 12) | (0 << 8) | (1 << 4) | 5
-    cpu.memory[START_ADDR] = (op_no_borrow >> 8) & 255
-    cpu.memory[START_ADDR + 1] = op_no_borrow & 255
+    op_no_borrow := 0x8015
+    cpu.memory[START_ADDR] = (op_no_borrow >> 8) & 0xFF
+    cpu.memory[START_ADDR + 1] = op_no_borrow & 0xFF
     cpu.step()
     check(cpu.v[0] == 30, "50 - 20 should be 30")
     check(cpu.v[15] == 1, "no borrow should set v[15] = 1")
 
     cpu.v[0] = 10
     cpu.v[1] = 20
-    cpu.memory[START_ADDR + 2] = (op_no_borrow >> 8) & 255
-    cpu.memory[START_ADDR + 3] = op_no_borrow & 255
+    cpu.memory[START_ADDR + 2] = (op_no_borrow >> 8) & 0xFF
+    cpu.memory[START_ADDR + 3] = op_no_borrow & 0xFF
     cpu.step()
     check(cpu.v[0] == 246, "10 - 20 should wrap to 246")
     check(cpu.v[15] == 0, "borrow should set v[15] = 0")
 
     cpu.v[15] = 50
     cpu.v[1] = 20
-    op_x15 := (8 << 12) | (15 << 8) | (1 << 4) | 5
-    cpu.memory[START_ADDR + 4] = (op_x15 >> 8) & 255
-    cpu.memory[START_ADDR + 5] = op_x15 & 255
+    op_x15 := 0x8F15
+    cpu.memory[START_ADDR + 4] = (op_x15 >> 8) & 0xFF
+    cpu.memory[START_ADDR + 5] = op_x15 & 0xFF
     cpu.step()
     check(cpu.v[15] == 1, "x == 15 should keep v[15] flag after subtraction")
 
 test "FX33 BCD writes hundreds tens ones":
     cpu := Chip8()
     cpu.reset()
-    cpu.i = 768
+    cpu.i = 0x300
     cpu.v[2] = 254
-    opcode := (15 << 12) | (2 << 8) | 51
-    cpu.memory[START_ADDR] = (opcode >> 8) & 255
-    cpu.memory[START_ADDR + 1] = opcode & 255
+    opcode := 0xF233
+    cpu.memory[START_ADDR] = (opcode >> 8) & 0xFF
+    cpu.memory[START_ADDR + 1] = opcode & 0xFF
     cpu.step()
-    check(cpu.memory[768] == 2, "hundreds digit should be 2")
-    check(cpu.memory[769] == 5, "tens digit should be 5")
-    check(cpu.memory[770] == 4, "ones digit should be 4")
+    check(cpu.memory[0x300] == 2, "hundreds digit should be 2")
+    check(cpu.memory[0x301] == 5, "tens digit should be 5")
+    check(cpu.memory[0x302] == 4, "ones digit should be 4")
 
 test "FX55 and FX65 dump and load registers":
     cpu := Chip8()
     cpu.reset()
-    cpu.i = 800
+    cpu.i = 0x320
     cpu.v[0] = 11
     cpu.v[1] = 22
     cpu.v[2] = 33
     cpu.v[3] = 44
     cpu.v[4] = 99
-    op_dump := (15 << 12) | (3 << 8) | 85
-    op_load := (15 << 12) | (3 << 8) | 101
-    cpu.memory[START_ADDR] = (op_dump >> 8) & 255
-    cpu.memory[START_ADDR + 1] = op_dump & 255
-    cpu.memory[START_ADDR + 2] = (op_load >> 8) & 255
-    cpu.memory[START_ADDR + 3] = op_load & 255
+    op_dump := 0xF355
+    op_load := 0xF365
+    cpu.memory[START_ADDR] = (op_dump >> 8) & 0xFF
+    cpu.memory[START_ADDR + 1] = op_dump & 0xFF
+    cpu.memory[START_ADDR + 2] = (op_load >> 8) & 0xFF
+    cpu.memory[START_ADDR + 3] = op_load & 0xFF
     cpu.step()
     cpu.v[0] = 0
     cpu.v[1] = 0
@@ -332,3 +355,42 @@ test "FX55 and FX65 dump and load registers":
     check(cpu.v[2] == 33, "v[2] should be restored")
     check(cpu.v[3] == 44, "v[3] should be restored")
     check(cpu.v[4] == 99, "v[4] sentinel should be unchanged")
+
+test "EX9E, EXA1, and FX0A keypad opcodes":
+    cpu := Chip8()
+    cpu.reset()
+    cpu.v[0] = 5
+    cpu.memory[START_ADDR] = 0xE0
+    cpu.memory[START_ADDR + 1] = 0x9E
+    cpu.memory[START_ADDR + 2] = 0xE0
+    cpu.memory[START_ADDR + 3] = 0x9E
+    cpu.set_key(5, true)
+    cpu.step()
+    check(cpu.pc == START_ADDR + 4, "EX9E should skip when key is held")
+
+    cpu.pc = START_ADDR + 2
+    cpu.set_key(5, false)
+    cpu.step()
+    check(cpu.pc == START_ADDR + 4, "EX9E should not skip when key is up")
+
+    cpu.pc = START_ADDR
+    cpu.memory[START_ADDR] = 0xE0
+    cpu.memory[START_ADDR + 1] = 0xA1
+    cpu.step()
+    check(cpu.pc == START_ADDR + 4, "EXA1 should skip when key is up")
+
+    cpu.pc = START_ADDR
+    cpu.set_key(5, true)
+    cpu.step()
+    check(cpu.pc == START_ADDR + 2, "EXA1 should not skip when key is held")
+
+    cpu.reset()
+    cpu.memory[START_ADDR] = 0xF2
+    cpu.memory[START_ADDR + 1] = 0x0A
+    cpu.step()
+    check(cpu.pc == START_ADDR, "FX0A should rewind pc when no key is pressed")
+
+    cpu.set_key(9, true)
+    cpu.step()
+    check(cpu.v[2] == 9, "FX0A should store pressed key in v[x]")
+    check(cpu.pc == START_ADDR + 2, "FX0A should advance pc once key is pressed")
