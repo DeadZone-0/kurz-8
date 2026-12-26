@@ -1,5 +1,11 @@
 use "cpu.kurz"
 
+use "audio.c":
+    link linux "-ldl -lpthread -lm"
+    audio_init(): int
+    audio_set_beep(on: bool)
+    audio_close()
+
 KEYMAP :: {
     "1" = 0x1, "2" = 0x2, "3" = 0x3, "4" = 0xC,
     "q" = 0x4, "w" = 0x5, "e" = 0x6, "r" = 0xD,
@@ -22,7 +28,9 @@ if args.length != 0:
 rom_name := rom_path.split("/").last()
 cpu := Chip8()
 cpu.load_rom(rom_path)
+audio_init()
 paused := false
+muted := false
 step_count := 0
 
 while true:
@@ -34,10 +42,14 @@ while true:
             cpu.step()
         cpu.tick_timers()
 
+    audio_set_beep(not paused and not muted and cpu.sound_timer > 0)
+
     top, bar := screen().rows("* 1")
     left, right := top.columns("2* *")
 
-    title := if paused: "{rom_name} [PAUSED]" else: rom_name
+    audio_tag := if muted: " [MUTE]" else: (if cpu.sound_timer > 0: " ♪" else: "")
+    pause_tag := if paused: " [PAUSED]" else: ""
+    title := "{rom_name}{audio_tag}{pause_tag}"
     left_box := left.box(title = title, border = "round")
     vp := left_box.middle(SCREEN_W // 2, SCREEN_H // 4)
     canvas := vp.drawing(SCREEN_W - 1, SCREEN_H - 1)
@@ -66,7 +78,7 @@ while true:
             look := if cpu.keys[k]: "inverted" else: "gray"
             dbg.write_at(col * 3, 17 + row, " {hex(k, 1)} ", look)
 
-    bar.key_help({"space" = "pause", "n" = "step", "ctrl+r" = "reset", "escape" = "quit"})
+    bar.key_help({"space" = "pause", "n" = "step", "m" = "mute", "ctrl+r" = "reset", "escape" = "quit"})
 
     key := read_key(0.016)
     if key == "escape":
@@ -77,6 +89,8 @@ while true:
         step_count = 0
     elif key == "space":
         paused = not paused
+    elif key == "m":
+        muted = not muted
     elif paused and key == "n":
         cpu.step()
         step_count += 1
@@ -85,3 +99,4 @@ while true:
             step_count = 0
 
 close_screen()
+audio_close()
